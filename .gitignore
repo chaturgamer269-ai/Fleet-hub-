@@ -1,0 +1,24 @@
+# Gradle / Android build outputs
+*.iml
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Packaged binaries & signing keys
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+
+# OS files
+.DS_Store
+Thumbs.db
