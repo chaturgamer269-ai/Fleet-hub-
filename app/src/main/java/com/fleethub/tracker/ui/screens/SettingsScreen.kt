@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -36,7 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fleethub.tracker.data.AppSettings
@@ -52,6 +56,9 @@ import com.fleethub.tracker.ui.theme.BrandNavy
 import com.fleethub.tracker.ui.theme.DangerRed
 import com.fleethub.tracker.ui.theme.StatusAmber
 import com.fleethub.tracker.ui.theme.StatusGreen
+import com.fleethub.tracker.web.CacheManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,10 +67,19 @@ fun SettingsScreen(
     supportsMultiProfile: Boolean,
     canUseBiometric: Boolean,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onClearCacheNow: ((Long) -> Unit) -> Unit,
     onClearAllData: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var confirmClearAll by remember { mutableStateOf(false) }
+    var cacheSizeBytes by remember { mutableLongStateOf(-1L) }
+
+    LaunchedEffect(Unit) {
+        cacheSizeBytes = withContext(Dispatchers.IO) {
+            CacheManager.calculateSafeCacheBytes(context)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -241,6 +257,57 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            SectionTitle("Storage & Cache")
+            SettingsCard {
+                ToggleRow(
+                    icon = Icons.Default.DeleteSweep,
+                    title = "Clear cache when leaving app",
+                    subtitle = "Automatically removes temporary map/page cache whenever you exit FleetHub. Keeps all logins and cookies safe.",
+                    checked = settings.clearCacheOnExit,
+                    enabled = true,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(clearCacheOnExit = checked) }
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                ToggleRow(
+                    icon = Icons.Default.Info,
+                    title = "Low cache mode",
+                    subtitle = "Stores minimal temporary data on disk while browsing (uses slightly more mobile data on repeat visits).",
+                    checked = settings.lowCacheMode,
+                    enabled = true,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(lowCacheMode = checked) }
+                    }
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (cacheSizeBytes < 0L) {
+                            "Temporary cache: calculating..."
+                        } else {
+                            "Temporary cache: ${CacheManager.formatBytes(cacheSizeBytes)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            onClearCacheNow {
+                                cacheSizeBytes = CacheManager.calculateSafeCacheBytes(context)
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Clear Cache Now")
+                    }
                 }
             }
 

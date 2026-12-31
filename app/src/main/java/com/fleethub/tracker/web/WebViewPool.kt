@@ -64,6 +64,7 @@ interface WebTabCallbacks {
     fun isAutoFillEnabled(): Boolean
     fun isAutoRefreshEnabled(): Boolean
     fun isBackgroundRefreshEnabled(): Boolean
+    fun isLowCacheMode(): Boolean
     fun getAutoRefreshIntervalMinutes(): Int
     fun onLiveTabsChanged()
 }
@@ -327,6 +328,47 @@ class WebViewPool(
         accounts.forEach { sessionManager.flushCookies(it) }
     }
 
+    private fun desiredCacheMode(): Int {
+        return if (callbacks.isLowCacheMode()) {
+            WebSettings.LOAD_NO_CACHE
+        } else {
+            WebSettings.LOAD_DEFAULT
+        }
+    }
+
+    fun applyCacheModeToAll() {
+        val mode = desiredCacheMode()
+        entries.values.forEach { it.settings.cacheMode = mode }
+        popupEntries.values.forEach { it.settings.cacheMode = mode }
+    }
+
+    /**
+     * Clears only temporary HTTP/map/GPU cache across all live WebViews and safe
+     * cache directories. Never touches cookies, localStorage, sessionStorage,
+     * IndexedDB, or saved credentials so active logins remain intact.
+     */
+    fun clearAllCaches(onComplete: ((Long) -> Unit)? = null) {
+        val clearViews = {
+            entries.values.forEach { wv ->
+                runCatching { wv.clearCache(true) }
+            }
+            popupEntries.values.forEach { wv ->
+                runCatching { wv.clearCache(true) }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            clearViews()
+        } else {
+            mainHandler.post { clearViews() }
+        }
+        Thread {
+            val freed = CacheManager.clearSafeCacheDirs(appContext)
+            if (onComplete != null) {
+                mainHandler.post { onComplete(freed) }
+            }
+        }.start()
+    }
+
     fun destroyWebView(accountId: String) {
         closePopup(accountId)
         val webView = entries.remove(accountId) ?: return
@@ -386,7 +428,7 @@ class WebViewPool(
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = desiredCacheMode()
             allowFileAccess = false
             allowContentAccess = false
             mediaPlaybackRequiresUserGesture = true

@@ -254,7 +254,9 @@ class AccountRepository(private val context: Context) {
                 autoRefreshIntervalMinutes = obj.optInt(
                     "autoRefreshIntervalMinutes",
                     AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
-                ).coerceIn(5, 240)
+                ).coerceIn(5, 240),
+                clearCacheOnExit = obj.optBoolean("clearCacheOnExit", true),
+                lowCacheMode = obj.optBoolean("lowCacheMode", true)
             )
         } catch (_: Exception) {
             AppSettings()
@@ -270,6 +272,8 @@ class AccountRepository(private val context: Context) {
             put("autoRefreshEnabled", settings.autoRefreshEnabled)
             put("backgroundRefreshEnabled", settings.backgroundRefreshEnabled)
             put("autoRefreshIntervalMinutes", settings.autoRefreshIntervalMinutes)
+            put("clearCacheOnExit", settings.clearCacheOnExit)
+            put("lowCacheMode", settings.lowCacheMode)
         }
         atomicWrite(settingsFile, obj.toString().toByteArray(Charsets.UTF_8))
     }

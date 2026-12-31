@@ -173,7 +173,20 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         repository.updateSettings(transform)
         webViewPool.setMaxLiveViews(repository.settings.value.keepTabsAliveCount)
+        webViewPool.applyCacheModeToAll()
         app.syncKeepAliveService()
+    }
+
+    fun clearCacheNow(onComplete: (Long) -> Unit = {}) {
+        webViewPool.clearAllCaches { freedBytes ->
+            val label = com.fleethub.tracker.web.CacheManager.formatBytes(freedBytes)
+            _bannerMessage.value = if (freedBytes > 0L) {
+                "Cleared $label cache (logins kept safe)"
+            } else {
+                "Cache is already minimal (logins kept safe)"
+            }
+            onComplete(freedBytes)
+        }
     }
 
     fun clearAllData() {
@@ -201,6 +214,9 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onAppStopped() {
+        if (repository.settings.value.clearCacheOnExit) {
+            webViewPool.clearAllCaches()
+        }
         webViewPool.onAppStopped()
         app.syncKeepAliveService()
     }

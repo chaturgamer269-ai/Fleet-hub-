@@ -107,7 +107,9 @@ data class AppSettings(
     val keepTabsAliveCount: Int = 4,
     val autoRefreshEnabled: Boolean = true,
     val backgroundRefreshEnabled: Boolean = true,
-    val autoRefreshIntervalMinutes: Int = AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
+    val autoRefreshIntervalMinutes: Int = AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES,
+    val clearCacheOnExit: Boolean = true,
+    val lowCacheMode: Boolean = true
 )
 
 object AutoRefreshPolicy {

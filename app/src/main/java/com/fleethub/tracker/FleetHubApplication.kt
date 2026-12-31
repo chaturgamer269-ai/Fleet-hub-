@@ -99,6 +99,10 @@ class FleetHubApplication : Application(), WebTabCallbacks {
         return repository.settings.value.backgroundRefreshEnabled
     }
 
+    override fun isLowCacheMode(): Boolean {
+        return repository.settings.value.lowCacheMode
+    }
+
     override fun getAutoRefreshIntervalMinutes(): Int {
         return repository.settings.value.autoRefreshIntervalMinutes
     }

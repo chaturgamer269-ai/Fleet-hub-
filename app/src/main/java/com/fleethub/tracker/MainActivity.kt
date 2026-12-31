@@ -180,6 +180,7 @@ class MainActivity : FragmentActivity() {
                                 supportsMultiProfile = viewModel.supportsMultiProfile,
                                 canUseBiometric = BiometricHelper.canAuthenticate(this@MainActivity),
                                 onUpdateSettings = viewModel::updateSettings,
+                                onClearCacheNow = viewModel::clearCacheNow,
                                 onClearAllData = viewModel::clearAllData,
                                 onBack = { viewModel.navigateTo(AppScreen.Dashboard) }
                             )
