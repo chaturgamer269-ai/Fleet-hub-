@@ -59,7 +59,3 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 - **v1.0.6** — Added login-safe `CacheManager`, **Clear cache when leaving app** (default ON), **Low cache mode** (`LOAD_NO_CACHE`, default ON), and **Storage & Cache** section in **Settings** with live size readout and **Clear Cache Now**.
 - **v1.0.5** — Added background Keep-Alive foreground service (`KeepAliveService`) with Doze-safe `AlarmManager` wake checks, Application-scoped `WebViewPool` (so live tabs survive exiting `MainActivity`), **Refresh Now / Stop** notification controls, and Battery Settings shortcut.
 - **v1.0.4** — Added foreground-only tab auto-refresh (default 40 min, configurable `15m / 30m / 40m / 60m` + per-account toggle) and expanded live kept-alive tabs up to `10`.
-- **v1.0.3** — Added native `blob:` / `data:` report downloading for Fleetx Excel/CSV/PDF exports with 1-tap **Open** banner.
-- **v1.0.2** — Fixed blank white Trip History/report pages with same-profile popup windows, Activity-backed date pickers/dialogs, `DownloadManager` support, and error/OOM recovery.
-- **v1.0.1** — Fixed Cloudflare verification compatibility by keeping Android System WebView's unmodified `User-Agent` and Client Hints; added Wide Map Layout scaling and Browser fallback button.
-- **v1.0.0** — Initial multi-transporter dashboard with isolated profiles, encrypted credential storage, and safe autofill.
