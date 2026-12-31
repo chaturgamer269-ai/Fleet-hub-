@@ -48,6 +48,12 @@ import com.fleethub.tracker.ui.theme.FleetHubTheme
 class MainActivity : FragmentActivity() {
     private val viewModel: FleetHubViewModel by viewModels()
     private var wentToBackground = false
+    private var askedNotificationPermission = false
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+            // Even if denied, KeepAliveService still runs; notification just stays hidden.
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +79,23 @@ class MainActivity : FragmentActivity() {
                         )
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+
+                LaunchedEffect(settings.autoRefreshEnabled, settings.backgroundRefreshEnabled) {
+                    if (settings.autoRefreshEnabled &&
+                        settings.backgroundRefreshEnabled &&
+                        !askedNotificationPermission &&
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            android.Manifest.permission.POST_NOTIFICATIONS
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            askedNotificationPermission = true
+                            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     }
                 }
 

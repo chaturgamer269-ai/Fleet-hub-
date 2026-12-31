@@ -4,7 +4,7 @@
 
 ## Download
 
-Grab the latest installable APK from the [Releases](https://github.com/chaturgamer269-ai/Fleet-hub-/releases) page (current: **v1.0.4**).
+Grab the latest installable APK from the [Releases](https://github.com/chaturgamer269-ai/Fleet-hub-/releases) page (current: **v1.0.5**).
 
 ## Features
 
@@ -16,7 +16,7 @@ Grab the latest installable APK from the [Releases](https://github.com/chaturgam
   - **Custom Site** — Add any other web tracking portal URL.
 - **Isolated Multi-Account Sessions** — Uses Android WebView `ProfileStore` (`androidx.webkit:1.12.1`) so every transporter gets its own separate cookie jar and web storage (with encrypted fallback cookie switching on older WebViews).
 - **1-Tap Quick Switcher & LRU Tab Pool** — Switch between active transporters from the top chip bar without re-logging in (supports up to `10` live tabs kept ready in memory).
-- **Foreground Auto-Refresh (default: 40 min)** — Automatically refreshes each live, logged-in transporter tab every `40` minutes while FleetHub is in the foreground (configurable `15m / 30m / 40m / 60m` globally and per account). Pauses in background and skips login, Cloudflare verification, loading, and popup report screens.
+- **Background & Foreground Auto-Refresh (default: 40 min)** — Uses an Application-scoped `WebViewPool` and optional `KeepAliveService` foreground service (quiet persistent notification with **Refresh Now** and **Stop** actions + Doze-safe `AlarmManager` wake checks) so active tabs keep refreshing even after you exit FleetHub. Configurable `15m / 30m / 40m / 60m` globally and per account; always skips login, Cloudflare verification, loading, and popup report screens.
 - **Safe, Domain-Locked Autofill** — Fills saved User ID & Password only on the matching portal domain. Never auto-submits and never bypasses Cloudflare Turnstile or CAPTCHA checks.
 - **Trip History & Report Support** —
   - Real same-profile popup report windows (`onCreateWindow`) for `POST` / `window.open()` reports and legacy date pickers.
@@ -32,7 +32,7 @@ Grab the latest installable APK from the [Releases](https://github.com/chaturgam
 ## Notes on Platform Sessions
 
 - **Fleetx** uses long-lived tokens and stays logged in across app restarts.
-- **GeoTrackers** uses Tomcat session-only cookies (`JSESSIONID`, `ROUTEID` with no expiry) and Cloudflare Turnstile on login, so re-login is needed after the server times out the session or the app process is closed. Foreground auto-refresh (default 40 min) and increasing **Settings → Live tabs kept ready in memory** help keep active tabs loaded while monitoring.
+- **GeoTrackers** uses Tomcat session-only cookies (`JSESSIONID`, `ROUTEID` with no expiry) and Cloudflare Turnstile on login. Keeping **Settings → Keep refreshing in background** ON (plus setting FleetHub's Android battery mode to **Unrestricted**) helps active tabs stay logged in after you exit the app — though server restarts, phone reboots, or force-closing the app will still require logging in again.
 
 ## Build From Source
 
@@ -47,6 +47,7 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 ## Project Structure
 
 - `app/src/main/java/com/fleethub/tracker/data/` — Models, platform presets, `AutoRefreshPolicy`, Keystore AES-256-GCM crypto, encrypted repository
+- `app/src/main/java/com/fleethub/tracker/service/` — `KeepAliveService` foreground service with Doze-safe wake alarm and notification controls
 - `app/src/main/java/com/fleethub/tracker/web/` — Multi-profile `SessionManager`, LRU `WebViewPool`, safe `AutofillScripts`, `ReportDownloadHelper`
 - `app/src/main/java/com/fleethub/tracker/security/` — Optional `BiometricHelper`
 - `app/src/main/java/com/fleethub/tracker/ui/` — Material 3 theme, ViewModel, Dashboard, Add/Edit, Tracker Workspace, and Settings screens
@@ -54,6 +55,7 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Changelog
 
+- **v1.0.5** — Added background Keep-Alive foreground service (`KeepAliveService`) with Doze-safe `AlarmManager` wake checks, Application-scoped `WebViewPool` (so live tabs survive exiting `MainActivity`), **Refresh Now / Stop** notification controls, and Battery Settings shortcut.
 - **v1.0.4** — Added foreground-only tab auto-refresh (default 40 min, configurable `15m / 30m / 40m / 60m` + per-account toggle) and expanded live kept-alive tabs up to `10`.
 - **v1.0.3** — Added native `blob:` / `data:` report downloading for Fleetx Excel/CSV/PDF exports with 1-tap **Open** banner.
 - **v1.0.2** — Fixed blank white Trip History/report pages with same-profile popup windows, Activity-backed date pickers/dialogs, `DownloadManager` support, and error/OOM recovery.

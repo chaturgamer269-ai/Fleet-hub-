@@ -163,6 +163,37 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+                    ToggleRow(
+                        icon = Icons.Default.Refresh,
+                        title = "Keep refreshing in background",
+                        subtitle = "Shows a quiet notification (with Refresh Now & Stop) so live tabs keep refreshing after you exit FleetHub.",
+                        checked = settings.backgroundRefreshEnabled,
+                        enabled = true,
+                        onCheckedChange = { checked ->
+                            onUpdateSettings { it.copy(backgroundRefreshEnabled = checked) }
+                        }
+                    )
+
+                    if (settings.backgroundRefreshEnabled) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val appDetailsIntent = android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:${ctx.packageName}")
+                                ).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { ctx.startActivity(appDetailsIntent) }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Open App Battery Settings (set Unrestricted)")
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))

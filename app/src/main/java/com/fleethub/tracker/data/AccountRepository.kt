@@ -250,6 +250,7 @@ class AccountRepository(private val context: Context) {
                 screenshotProtectionEnabled = obj.optBoolean("screenshotProtectionEnabled", true),
                 keepTabsAliveCount = obj.optInt("keepTabsAliveCount", 4).coerceIn(1, 10),
                 autoRefreshEnabled = obj.optBoolean("autoRefreshEnabled", true),
+                backgroundRefreshEnabled = obj.optBoolean("backgroundRefreshEnabled", true),
                 autoRefreshIntervalMinutes = obj.optInt(
                     "autoRefreshIntervalMinutes",
                     AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
@@ -267,6 +268,7 @@ class AccountRepository(private val context: Context) {
             put("screenshotProtectionEnabled", settings.screenshotProtectionEnabled)
             put("keepTabsAliveCount", settings.keepTabsAliveCount)
             put("autoRefreshEnabled", settings.autoRefreshEnabled)
+            put("backgroundRefreshEnabled", settings.backgroundRefreshEnabled)
             put("autoRefreshIntervalMinutes", settings.autoRefreshIntervalMinutes)
         }
         atomicWrite(settingsFile, obj.toString().toByteArray(Charsets.UTF_8))

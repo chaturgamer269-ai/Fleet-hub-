@@ -23,6 +23,7 @@ class AutoRefreshPolicyTest {
                 globalEnabled = true,
                 accountEnabled = true,
                 isAppInForeground = true,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -37,6 +38,7 @@ class AutoRefreshPolicyTest {
                 globalEnabled = true,
                 accountEnabled = true,
                 isAppInForeground = true,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -49,18 +51,34 @@ class AutoRefreshPolicyTest {
     }
 
     @Test
-    fun neverRefreshesInBackground() {
+    fun refreshesInBackgroundOnlyWhenBackgroundEnabled() {
         assertFalse(
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = true,
                 accountEnabled = true,
                 isAppInForeground = false,
+                backgroundRefreshEnabled = false,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
                 hasOpenPopup = false,
                 lastRefreshedAtMillis = baseTime,
                 nowMillis = baseTime + fortyMinutesMs * 2,
+                intervalMinutes = 40
+            )
+        )
+        assertTrue(
+            AutoRefreshPolicy.shouldRefreshTab(
+                globalEnabled = true,
+                accountEnabled = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
+                isLoading = false,
+                isLoginFormVisible = false,
+                hasVerificationWidget = false,
+                hasOpenPopup = false,
+                lastRefreshedAtMillis = baseTime,
+                nowMillis = baseTime + fortyMinutesMs,
                 intervalMinutes = 40
             )
         )
@@ -72,7 +90,8 @@ class AutoRefreshPolicyTest {
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = true,
                 accountEnabled = true,
-                isAppInForeground = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = true,
                 hasVerificationWidget = false,
@@ -86,7 +105,8 @@ class AutoRefreshPolicyTest {
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = true,
                 accountEnabled = true,
-                isAppInForeground = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = true,
@@ -105,6 +125,7 @@ class AutoRefreshPolicyTest {
                 globalEnabled = true,
                 accountEnabled = true,
                 isAppInForeground = true,
+                backgroundRefreshEnabled = true,
                 isLoading = true,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -119,6 +140,7 @@ class AutoRefreshPolicyTest {
                 globalEnabled = true,
                 accountEnabled = true,
                 isAppInForeground = true,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -132,7 +154,8 @@ class AutoRefreshPolicyTest {
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = false,
                 accountEnabled = true,
-                isAppInForeground = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -146,7 +169,8 @@ class AutoRefreshPolicyTest {
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = true,
                 accountEnabled = false,
-                isAppInForeground = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,
@@ -164,7 +188,8 @@ class AutoRefreshPolicyTest {
             AutoRefreshPolicy.shouldRefreshTab(
                 globalEnabled = true,
                 accountEnabled = true,
-                isAppInForeground = true,
+                isAppInForeground = false,
+                backgroundRefreshEnabled = true,
                 isLoading = false,
                 isLoginFormVisible = false,
                 hasVerificationWidget = false,

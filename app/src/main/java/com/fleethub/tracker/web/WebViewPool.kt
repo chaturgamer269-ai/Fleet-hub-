@@ -63,7 +63,9 @@ interface WebTabCallbacks {
     fun getTabState(accountId: String): WebTabState?
     fun isAutoFillEnabled(): Boolean
     fun isAutoRefreshEnabled(): Boolean
+    fun isBackgroundRefreshEnabled(): Boolean
     fun getAutoRefreshIntervalMinutes(): Int
+    fun onLiveTabsChanged()
 }
 
 /**
@@ -99,31 +101,75 @@ class WebViewPool(
     private val lastRefreshedAtByAccount = mutableMapOf<String, Long>()
     private var currentActivityRef: java.lang.ref.WeakReference<Activity>? = null
     private var isAppInForeground: Boolean = false
+    private var isSchedulerRunning: Boolean = false
 
     private val autoRefreshRunnable = object : Runnable {
         override fun run() {
-            if (!isAppInForeground) return
+            if (!shouldKeepSchedulerRunning()) {
+                isSchedulerRunning = false
+                return
+            }
             refreshDueTabs()
             mainHandler.postDelayed(this, refreshCheckIntervalMs)
         }
     }
 
-    fun onAppStarted() {
-        if (isAppInForeground) return
-        isAppInForeground = true
+    private fun shouldKeepSchedulerRunning(): Boolean {
+        if (!callbacks.isAutoRefreshEnabled()) return false
+        return isAppInForeground || callbacks.isBackgroundRefreshEnabled()
+    }
+
+    fun syncRefreshPolicy() {
         mainHandler.removeCallbacks(autoRefreshRunnable)
-        // Check immediately on returning to foreground, then every 30s while visible
-        mainHandler.postDelayed(autoRefreshRunnable, 3_000L)
+        if (shouldKeepSchedulerRunning()) {
+            isSchedulerRunning = true
+            mainHandler.postDelayed(autoRefreshRunnable, 3_000L)
+        } else {
+            isSchedulerRunning = false
+        }
+    }
+
+    fun onAppStarted() {
+        isAppInForeground = true
+        syncRefreshPolicy()
     }
 
     fun onAppStopped() {
         isAppInForeground = false
-        mainHandler.removeCallbacks(autoRefreshRunnable)
+        syncRefreshPolicy()
+    }
+
+    fun liveTabCount(): Int = entries.size
+
+    fun refreshAllEligibleNow() {
+        val now = System.currentTimeMillis()
+        val accountIds = entries.keys.toList()
+        for (accountId in accountIds) {
+            val webView = entries[accountId] ?: continue
+            val account = callbacks.getLatestAccount(accountId) ?: continue
+            if (!account.autoRefreshEnabled) continue
+            val tabState = callbacks.getTabState(accountId)
+            if (tabState?.isLoading == true ||
+                tabState?.isLoginFormVisible == true ||
+                tabState?.hasVerificationWidget == true ||
+                popupEntries.containsKey(accountId)
+            ) {
+                continue
+            }
+            lastRefreshedAtByAccount[accountId] = now
+            filledUrlsByAccount.remove(accountId)
+            callbacks.onStateChanged(accountId) {
+                it.copy(lastAutoRefreshedAt = now, pageError = null)
+            }
+            webView.reload()
+        }
     }
 
     fun refreshDueTabs() {
-        if (!isAppInForeground) return
-        if (!callbacks.isAutoRefreshEnabled()) return
+        val globalEnabled = callbacks.isAutoRefreshEnabled()
+        val bgEnabled = callbacks.isBackgroundRefreshEnabled()
+        if (!globalEnabled) return
+        if (!isAppInForeground && !bgEnabled) return
         val intervalMinutes = callbacks.getAutoRefreshIntervalMinutes()
         val now = System.currentTimeMillis()
         val accountIds = entries.keys.toList()
@@ -133,9 +179,10 @@ class WebViewPool(
             val tabState = callbacks.getTabState(accountId)
             val lastAt = lastRefreshedAtByAccount[accountId] ?: 0L
             val shouldRefresh = com.fleethub.tracker.data.AutoRefreshPolicy.shouldRefreshTab(
-                globalEnabled = true,
+                globalEnabled = globalEnabled,
                 accountEnabled = account.autoRefreshEnabled,
                 isAppInForeground = isAppInForeground,
+                backgroundRefreshEnabled = bgEnabled,
                 isLoading = tabState?.isLoading ?: false,
                 isLoginFormVisible = tabState?.isLoginFormVisible ?: false,
                 hasVerificationWidget = tabState?.hasVerificationWidget ?: false,
@@ -211,6 +258,7 @@ class WebViewPool(
         val webView = buildWebView(account, isPopup = false, hostContext = initialContext)
         entries[account.id] = webView
         evictIfNeeded()
+        callbacks.onLiveTabsChanged()
         webView.loadUrl(UrlSecurityHelper.normalizeUrl(account.portalUrl))
         return webView
     }
@@ -292,6 +340,7 @@ class WebViewPool(
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = WebViewClient()
         webView.destroy()
+        callbacks.onLiveTabsChanged()
     }
 
     fun destroyAll() {

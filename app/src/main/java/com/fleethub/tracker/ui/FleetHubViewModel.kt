@@ -1,5 +1,6 @@
 package com.fleethub.tracker.ui
 
+import android.app.Activity
 import android.app.Application
 import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
@@ -8,9 +9,8 @@ import com.fleethub.tracker.data.AppSettings
 import com.fleethub.tracker.data.SessionStatus
 import com.fleethub.tracker.data.TrackingPlatform
 import com.fleethub.tracker.data.TransporterAccount
-import com.fleethub.tracker.web.WebTabCallbacks
+import com.fleethub.tracker.service.KeepAliveService
 import com.fleethub.tracker.web.WebTabState
-import com.fleethub.tracker.web.WebViewPool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,13 +23,16 @@ sealed interface AppScreen {
     data object Settings : AppScreen
 }
 
-class FleetHubViewModel(application: Application) : AndroidViewModel(application), WebTabCallbacks {
+class FleetHubViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as FleetHubApplication
     private val repository = app.repository
     val sessionManager = app.sessionManager
+    val webViewPool = app.webViewPool
 
     val accounts: StateFlow<List<TransporterAccount>> = repository.accounts
     val settings: StateFlow<AppSettings> = repository.settings
+    val tabStates: StateFlow<Map<String, WebTabState>> = app.tabStates
+    val popupWebViews: StateFlow<Map<String, WebView>> = app.popupWebViews
 
     private val _currentScreen = MutableStateFlow<AppScreen>(AppScreen.Dashboard)
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
@@ -40,9 +43,6 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     private val _selectedPlatformFilter = MutableStateFlow<TrackingPlatform?>(null)
     val selectedPlatformFilter: StateFlow<TrackingPlatform?> = _selectedPlatformFilter.asStateFlow()
 
-    private val _tabStates = MutableStateFlow<Map<String, WebTabState>>(emptyMap())
-    val tabStates: StateFlow<Map<String, WebTabState>> = _tabStates.asStateFlow()
-
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
@@ -51,13 +51,6 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
 
     private val _sessionGeneration = MutableStateFlow(0)
     val sessionGeneration: StateFlow<Int> = _sessionGeneration.asStateFlow()
-
-    private val _popupWebViews = MutableStateFlow<Map<String, WebView>>(emptyMap())
-    val popupWebViews: StateFlow<Map<String, WebView>> = _popupWebViews.asStateFlow()
-
-    val webViewPool = WebViewPool(application, sessionManager, this).apply {
-        setMaxLiveViews(repository.settings.value.keepTabsAliveCount)
-    }
 
     val supportsMultiProfile: Boolean
         get() = sessionManager.supportsMultiProfile
@@ -87,17 +80,17 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     fun openWorkspace(accountId: String) {
         repository.updateSessionStatus(
             accountId = accountId,
-            status = getLatestAccount(accountId)?.lastStatus ?: SessionStatus.NEW,
+            status = app.getLatestAccount(accountId)?.lastStatus ?: SessionStatus.NEW,
             touchTimestamp = true
         )
         _currentScreen.value = AppScreen.Workspace(accountId)
     }
 
-    fun getOrCreateWebView(account: TransporterAccount, hostActivity: android.app.Activity?): WebView {
+    fun getOrCreateWebView(account: TransporterAccount, hostActivity: Activity?): WebView {
         return webViewPool.getOrCreateWebView(account, hostActivity)
     }
 
-    fun attachActivity(accountId: String, activity: android.app.Activity) {
+    fun attachActivity(accountId: String, activity: Activity) {
         webViewPool.attachActivity(accountId, activity)
     }
 
@@ -114,11 +107,11 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dismissPageError(accountId: String) {
-        onStateChanged(accountId) { it.copy(pageError = null) }
+        app.onStateChanged(accountId) { it.copy(pageError = null) }
     }
 
     fun dismissSavedReport(accountId: String) {
-        onStateChanged(accountId) { it.copy(lastSavedReport = null) }
+        app.onStateChanged(accountId) { it.copy(lastSavedReport = null) }
     }
 
     fun saveAccount(account: TransporterAccount, openImmediately: Boolean = false) {
@@ -135,8 +128,7 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
         webViewPool.destroyWebView(account.id)
         sessionManager.clearSession(account)
         repository.deleteAccount(account.id)
-        _tabStates.update { it - account.id }
-        _popupWebViews.update { it - account.id }
+        app.removeTabUiState(account.id)
         _bannerMessage.value = "${account.displayName} removed"
         if ((_currentScreen.value as? AppScreen.Workspace)?.accountId == account.id) {
             _currentScreen.value = AppScreen.Dashboard
@@ -147,8 +139,7 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
         webViewPool.destroyWebView(account.id)
         sessionManager.clearSession(account)
         repository.updateSessionStatus(account.id, SessionStatus.NEEDS_LOGIN, touchTimestamp = false)
-        _tabStates.update { it - account.id }
-        _popupWebViews.update { it - account.id }
+        app.removeTabUiState(account.id)
         _sessionGeneration.update { it + 1 }
         _bannerMessage.value = "Session cleared for ${account.displayName}"
     }
@@ -170,7 +161,7 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
 
     fun reloadTab(accountId: String) {
         if (!webViewPool.reload(accountId)) {
-            onStateChanged(accountId) { it.copy(pageError = null) }
+            app.onStateChanged(accountId) { it.copy(pageError = null) }
             _sessionGeneration.update { it + 1 }
         }
     }
@@ -182,15 +173,16 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         repository.updateSettings(transform)
         webViewPool.setMaxLiveViews(repository.settings.value.keepTabsAliveCount)
+        app.syncKeepAliveService()
     }
 
     fun clearAllData() {
         val existing = accounts.value
+        KeepAliveService.stop(app)
         webViewPool.destroyAll()
         sessionManager.clearAllSessions(existing)
         repository.clearAllData()
-        _tabStates.value = emptyMap()
-        _popupWebViews.value = emptyMap()
+        app.clearAllTabUiState()
         _currentScreen.value = AppScreen.Dashboard
         _bannerMessage.value = "All accounts and sessions cleared"
     }
@@ -205,53 +197,22 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
 
     fun onAppStarted() {
         webViewPool.onAppStarted()
+        app.syncKeepAliveService()
     }
 
     fun onAppStopped() {
         webViewPool.onAppStopped()
-    }
-
-    override fun onStateChanged(accountId: String, transform: (WebTabState) -> WebTabState) {
-        _tabStates.update { currentMap ->
-            val existing = currentMap[accountId] ?: WebTabState(accountId = accountId)
-            currentMap + (accountId to transform(existing))
-        }
-    }
-
-    override fun onSessionStatusDetected(accountId: String, status: SessionStatus) {
-        repository.updateSessionStatus(accountId, status, touchTimestamp = false)
-    }
-
-    override fun onPopupChanged(accountId: String, popupView: WebView?) {
-        _popupWebViews.update { current ->
-            if (popupView == null) current - accountId else current + (accountId to popupView)
-        }
-    }
-
-    override fun getLatestAccount(accountId: String): TransporterAccount? {
-        return accounts.value.firstOrNull { it.id == accountId }
-    }
-
-    override fun getTabState(accountId: String): WebTabState? {
-        return _tabStates.value[accountId]
-    }
-
-    override fun isAutoFillEnabled(): Boolean {
-        return settings.value.autoFillEnabled
-    }
-
-    override fun isAutoRefreshEnabled(): Boolean {
-        return settings.value.autoRefreshEnabled
-    }
-
-    override fun getAutoRefreshIntervalMinutes(): Int {
-        return settings.value.autoRefreshIntervalMinutes
+        app.syncKeepAliveService()
     }
 
     override fun onCleared() {
-        webViewPool.onAppStopped()
+        // Keep live WebViews alive in FleetHubApplication when background keep-alive is enabled!
         flushAllCookies()
-        webViewPool.destroyAll()
+        val s = repository.settings.value
+        if (!s.autoRefreshEnabled || !s.backgroundRefreshEnabled) {
+            webViewPool.onAppStopped()
+            webViewPool.destroyAll()
+        }
         super.onCleared()
     }
 }

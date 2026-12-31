@@ -106,6 +106,7 @@ data class AppSettings(
     val screenshotProtectionEnabled: Boolean = true,
     val keepTabsAliveCount: Int = 4,
     val autoRefreshEnabled: Boolean = true,
+    val backgroundRefreshEnabled: Boolean = true,
     val autoRefreshIntervalMinutes: Int = AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
 )
 
@@ -117,6 +118,7 @@ object AutoRefreshPolicy {
         globalEnabled: Boolean,
         accountEnabled: Boolean,
         isAppInForeground: Boolean,
+        backgroundRefreshEnabled: Boolean,
         isLoading: Boolean,
         isLoginFormVisible: Boolean,
         hasVerificationWidget: Boolean,
@@ -125,7 +127,8 @@ object AutoRefreshPolicy {
         nowMillis: Long,
         intervalMinutes: Int
     ): Boolean {
-        if (!globalEnabled || !accountEnabled || !isAppInForeground) return false
+        if (!globalEnabled || !accountEnabled) return false
+        if (!isAppInForeground && !backgroundRefreshEnabled) return false
         if (isLoading || isLoginFormVisible || hasVerificationWidget || hasOpenPopup) return false
         if (lastRefreshedAtMillis <= 0L) return false
         val safeIntervalMs = intervalMinutes.coerceIn(5, 240) * 60_000L
