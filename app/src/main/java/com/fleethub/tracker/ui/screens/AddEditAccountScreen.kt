@@ -88,6 +88,7 @@ fun AddEditAccountScreen(
     var useDesktopView by remember {
         mutableStateOf(existingAccount?.useDesktopView ?: TrackingPlatform.GEOTRACKERS.defaultDesktopView)
     }
+    var autoRefreshEnabled by remember { mutableStateOf(existingAccount?.autoRefreshEnabled ?: true) }
     var isPinned by remember { mutableStateOf(existingAccount?.isPinned ?: false) }
     var showPassword by remember { mutableStateOf(false) }
 
@@ -127,7 +128,8 @@ fun AddEditAccountScreen(
             notes = notes.trim(),
             colorHex = selectedColor,
             isPinned = isPinned,
-            useDesktopView = useDesktopView
+            useDesktopView = useDesktopView,
+            autoRefreshEnabled = autoRefreshEnabled
         )
         onSave(account, openNow)
     }
@@ -450,6 +452,18 @@ fun AddEditAccountScreen(
                             Text("Keep priority fleets first in the list", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = isPinned, onCheckedChange = { isPinned = it })
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-refresh this tab", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Refreshes while FleetHub is open to keep the session active", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = autoRefreshEnabled, onCheckedChange = { autoRefreshEnabled = it })
                     }
                 }
             }

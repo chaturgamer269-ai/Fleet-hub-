@@ -174,12 +174,14 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.onAppStopped()
         viewModel.flushAllCookies()
         wentToBackground = true
     }
 
     override fun onStart() {
         super.onStart()
+        viewModel.onAppStarted()
         if (wentToBackground) {
             wentToBackground = false
             viewModel.lockIfEnabled()

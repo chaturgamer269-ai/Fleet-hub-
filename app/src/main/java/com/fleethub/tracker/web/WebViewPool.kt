@@ -47,6 +47,7 @@ data class WebTabState(
     val credentialsFilledNotice: Boolean = false,
     val pageError: String? = null,
     val lastSavedReport: SavedReportResult? = null,
+    val lastAutoRefreshedAt: Long = 0L,
     val popupTitle: String = "",
     val popupUrl: String = "",
     val popupLoading: Boolean = false,
@@ -59,7 +60,10 @@ interface WebTabCallbacks {
     fun onSessionStatusDetected(accountId: String, status: SessionStatus)
     fun onPopupChanged(accountId: String, popupView: WebView?)
     fun getLatestAccount(accountId: String): TransporterAccount?
+    fun getTabState(accountId: String): WebTabState?
     fun isAutoFillEnabled(): Boolean
+    fun isAutoRefreshEnabled(): Boolean
+    fun getAutoRefreshIntervalMinutes(): Int
 }
 
 /**
@@ -77,10 +81,11 @@ class WebViewPool(
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val refreshCheckIntervalMs = 30_000L
     private val maxLiveViewsDefault = 4
     private var maxLiveViews = maxLiveViewsDefault
 
-    private val entries = object : LinkedHashMap<String, WebView>(8, 0.75f, true) {
+    private val entries = object : LinkedHashMap<String, WebView>(10, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, WebView>?): Boolean {
             return false // Evicted manually so we never destroy the currently displayed view
         }
@@ -91,10 +96,67 @@ class WebViewPool(
     private var activeAccountSnapshot: TransporterAccount? = null
     private val filledUrlsByAccount = mutableMapOf<String, String>()
     private val recentDownloadByAccount = mutableMapOf<String, Pair<String, Long>>()
+    private val lastRefreshedAtByAccount = mutableMapOf<String, Long>()
     private var currentActivityRef: java.lang.ref.WeakReference<Activity>? = null
+    private var isAppInForeground: Boolean = false
+
+    private val autoRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (!isAppInForeground) return
+            refreshDueTabs()
+            mainHandler.postDelayed(this, refreshCheckIntervalMs)
+        }
+    }
+
+    fun onAppStarted() {
+        if (isAppInForeground) return
+        isAppInForeground = true
+        mainHandler.removeCallbacks(autoRefreshRunnable)
+        // Check immediately on returning to foreground, then every 30s while visible
+        mainHandler.postDelayed(autoRefreshRunnable, 3_000L)
+    }
+
+    fun onAppStopped() {
+        isAppInForeground = false
+        mainHandler.removeCallbacks(autoRefreshRunnable)
+    }
+
+    fun refreshDueTabs() {
+        if (!isAppInForeground) return
+        if (!callbacks.isAutoRefreshEnabled()) return
+        val intervalMinutes = callbacks.getAutoRefreshIntervalMinutes()
+        val now = System.currentTimeMillis()
+        val accountIds = entries.keys.toList()
+        for (accountId in accountIds) {
+            val webView = entries[accountId] ?: continue
+            val account = callbacks.getLatestAccount(accountId) ?: continue
+            val tabState = callbacks.getTabState(accountId)
+            val lastAt = lastRefreshedAtByAccount[accountId] ?: 0L
+            val shouldRefresh = com.fleethub.tracker.data.AutoRefreshPolicy.shouldRefreshTab(
+                globalEnabled = true,
+                accountEnabled = account.autoRefreshEnabled,
+                isAppInForeground = isAppInForeground,
+                isLoading = tabState?.isLoading ?: false,
+                isLoginFormVisible = tabState?.isLoginFormVisible ?: false,
+                hasVerificationWidget = tabState?.hasVerificationWidget ?: false,
+                hasOpenPopup = popupEntries.containsKey(accountId),
+                lastRefreshedAtMillis = lastAt,
+                nowMillis = now,
+                intervalMinutes = intervalMinutes
+            )
+            if (shouldRefresh) {
+                lastRefreshedAtByAccount[accountId] = now
+                filledUrlsByAccount.remove(accountId)
+                callbacks.onStateChanged(accountId) {
+                    it.copy(lastAutoRefreshedAt = now, pageError = null)
+                }
+                webView.reload()
+            }
+        }
+    }
 
     fun setMaxLiveViews(limit: Int) {
-        maxLiveViews = limit.coerceIn(1, 8)
+        maxLiveViews = limit.coerceIn(1, 10)
         evictIfNeeded()
     }
 
@@ -189,6 +251,7 @@ class WebViewPool(
     fun reload(accountId: String): Boolean {
         val webView = entries[accountId] ?: return false
         filledUrlsByAccount.remove(accountId)
+        lastRefreshedAtByAccount[accountId] = System.currentTimeMillis()
         callbacks.onStateChanged(accountId) { it.copy(pageError = null) }
         webView.reload()
         return true
@@ -199,6 +262,7 @@ class WebViewPool(
         val account = callbacks.getLatestAccount(accountId) ?: return
         closePopup(accountId)
         filledUrlsByAccount.remove(accountId)
+        lastRefreshedAtByAccount[accountId] = System.currentTimeMillis()
         callbacks.onStateChanged(accountId) { it.copy(pageError = null) }
         webView.loadUrl(UrlSecurityHelper.normalizeUrl(account.portalUrl))
     }
@@ -207,6 +271,7 @@ class WebViewPool(
         val webView = entries[account.id] ?: return
         applyLayoutMode(webView, wideLayoutEnabled)
         popupEntries[account.id]?.let { applyLayoutMode(it, wideLayoutEnabled) }
+        lastRefreshedAtByAccount[account.id] = System.currentTimeMillis()
         webView.reload()
     }
 
@@ -219,6 +284,7 @@ class WebViewPool(
         val webView = entries.remove(accountId) ?: return
         filledUrlsByAccount.remove(accountId)
         recentDownloadByAccount.remove(accountId)
+        lastRefreshedAtByAccount.remove(accountId)
         (webView.parent as? ViewGroup)?.removeView(webView)
         updateWrapperContext(webView, appContext)
         webView.stopLoading()
@@ -229,6 +295,7 @@ class WebViewPool(
     }
 
     fun destroyAll() {
+        onAppStopped()
         val ids = (entries.keys + popupEntries.keys).toSet().toList()
         ids.forEach { destroyWebView(it) }
         activeAccountId = null
@@ -480,6 +547,7 @@ class WebViewPool(
                     return
                 }
 
+                lastRefreshedAtByAccount[accountId] = System.currentTimeMillis()
                 callbacks.onStateChanged(accountId) {
                     it.copy(
                         currentUrl = url.orEmpty(),

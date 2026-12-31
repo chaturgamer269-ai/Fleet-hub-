@@ -4,7 +4,7 @@
 
 ## Download
 
-Grab the latest installable APK from the [Releases](https://github.com/chaturgamer269-ai/Fleet-hub-/releases) page (current: **v1.0.3**).
+Grab the latest installable APK from the [Releases](https://github.com/chaturgamer269-ai/Fleet-hub-/releases) page (current: **v1.0.4**).
 
 ## Features
 
@@ -15,7 +15,8 @@ Grab the latest installable APK from the [Releases](https://github.com/chaturgam
   - **Fleetx** (`https://app.fleetx.io/`)
   - **Custom Site** — Add any other web tracking portal URL.
 - **Isolated Multi-Account Sessions** — Uses Android WebView `ProfileStore` (`androidx.webkit:1.12.1`) so every transporter gets its own separate cookie jar and web storage (with encrypted fallback cookie switching on older WebViews).
-- **1-Tap Quick Switcher & LRU Tab Pool** — Switch between active transporters from the top chip bar without re-logging in.
+- **1-Tap Quick Switcher & LRU Tab Pool** — Switch between active transporters from the top chip bar without re-logging in (supports up to `10` live tabs kept ready in memory).
+- **Foreground Auto-Refresh (default: 40 min)** — Automatically refreshes each live, logged-in transporter tab every `40` minutes while FleetHub is in the foreground (configurable `15m / 30m / 40m / 60m` globally and per account). Pauses in background and skips login, Cloudflare verification, loading, and popup report screens.
 - **Safe, Domain-Locked Autofill** — Fills saved User ID & Password only on the matching portal domain. Never auto-submits and never bypasses Cloudflare Turnstile or CAPTCHA checks.
 - **Trip History & Report Support** —
   - Real same-profile popup report windows (`onCreateWindow`) for `POST` / `window.open()` reports and legacy date pickers.
@@ -31,7 +32,7 @@ Grab the latest installable APK from the [Releases](https://github.com/chaturgam
 ## Notes on Platform Sessions
 
 - **Fleetx** uses long-lived tokens and stays logged in across app restarts.
-- **GeoTrackers** uses Tomcat session-only cookies (`JSESSIONID`, `ROUTEID` with no expiry) and Cloudflare Turnstile on login, so re-login is needed after the server times out the session or the app process is closed. Increasing **Settings → Live tabs kept ready in memory** helps keep active tabs loaded while monitoring.
+- **GeoTrackers** uses Tomcat session-only cookies (`JSESSIONID`, `ROUTEID` with no expiry) and Cloudflare Turnstile on login, so re-login is needed after the server times out the session or the app process is closed. Foreground auto-refresh (default 40 min) and increasing **Settings → Live tabs kept ready in memory** help keep active tabs loaded while monitoring.
 
 ## Build From Source
 
@@ -45,14 +46,15 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Project Structure
 
-- `app/src/main/java/com/fleethub/tracker/data/` — Models, platform presets, Keystore AES-256-GCM crypto, encrypted repository
+- `app/src/main/java/com/fleethub/tracker/data/` — Models, platform presets, `AutoRefreshPolicy`, Keystore AES-256-GCM crypto, encrypted repository
 - `app/src/main/java/com/fleethub/tracker/web/` — Multi-profile `SessionManager`, LRU `WebViewPool`, safe `AutofillScripts`, `ReportDownloadHelper`
 - `app/src/main/java/com/fleethub/tracker/security/` — Optional `BiometricHelper`
 - `app/src/main/java/com/fleethub/tracker/ui/` — Material 3 theme, ViewModel, Dashboard, Add/Edit, Tracker Workspace, and Settings screens
-- `app/src/test/` — JVM unit tests for autofill host security, URL validation, masking, and report downloads
+- `app/src/test/` — JVM unit tests for autofill host security, URL validation, masking, report downloads, and auto-refresh policy
 
 ## Changelog
 
+- **v1.0.4** — Added foreground-only tab auto-refresh (default 40 min, configurable `15m / 30m / 40m / 60m` + per-account toggle) and expanded live kept-alive tabs up to `10`.
 - **v1.0.3** — Added native `blob:` / `data:` report downloading for Fleetx Excel/CSV/PDF exports with 1-tap **Open** banner.
 - **v1.0.2** — Fixed blank white Trip History/report pages with same-profile popup windows, Activity-backed date pickers/dialogs, `DownloadManager` support, and error/OOM recovery.
 - **v1.0.1** — Fixed Cloudflare verification compatibility by keeping Android System WebView's unmodified `User-Agent` and Client Hints; added Wide Map Layout scaling and Browser fallback button.

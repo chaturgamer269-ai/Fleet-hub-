@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -133,19 +134,51 @@ fun SettingsScreen(
                 )
 
                 Spacer(Modifier.height(14.dp))
+                ToggleRow(
+                    icon = Icons.Default.Refresh,
+                    title = "Auto-refresh active tabs",
+                    subtitle = "Keeps live transporter tabs refreshed while FleetHub is open on screen. Pauses in background and skips login/verification pages.",
+                    checked = settings.autoRefreshEnabled,
+                    enabled = true,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings { it.copy(autoRefreshEnabled = checked) }
+                    }
+                )
+                if (settings.autoRefreshEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Refresh interval",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.fleethub.tracker.data.AutoRefreshPolicy.intervalChoicesMinutes.forEach { mins ->
+                            FilterChip(
+                                selected = settings.autoRefreshIntervalMinutes == mins,
+                                onClick = {
+                                    onUpdateSettings { it.copy(autoRefreshIntervalMinutes = mins) }
+                                },
+                                label = { Text("${mins}m") }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
                 Text(
                     text = "Live tabs kept ready in memory",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "Higher values make switching between transporters instant but use more RAM.",
+                    text = "Tabs kept in memory stay ready for instant switching and foreground auto-refresh.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 4, 6, 8).forEach { count ->
+                    listOf(2, 4, 6, 8, 10).forEach { count ->
                         FilterChip(
                             selected = settings.keepTabsAliveCount == count,
                             onClick = {

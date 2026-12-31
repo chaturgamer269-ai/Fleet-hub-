@@ -203,6 +203,14 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
         webViewPool.flushAllCookies(accounts.value)
     }
 
+    fun onAppStarted() {
+        webViewPool.onAppStarted()
+    }
+
+    fun onAppStopped() {
+        webViewPool.onAppStopped()
+    }
+
     override fun onStateChanged(accountId: String, transform: (WebTabState) -> WebTabState) {
         _tabStates.update { currentMap ->
             val existing = currentMap[accountId] ?: WebTabState(accountId = accountId)
@@ -224,11 +232,24 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
         return accounts.value.firstOrNull { it.id == accountId }
     }
 
+    override fun getTabState(accountId: String): WebTabState? {
+        return _tabStates.value[accountId]
+    }
+
     override fun isAutoFillEnabled(): Boolean {
         return settings.value.autoFillEnabled
     }
 
+    override fun isAutoRefreshEnabled(): Boolean {
+        return settings.value.autoRefreshEnabled
+    }
+
+    override fun getAutoRefreshIntervalMinutes(): Int {
+        return settings.value.autoRefreshIntervalMinutes
+    }
+
     override fun onCleared() {
+        webViewPool.onAppStopped()
         flushAllCookies()
         webViewPool.destroyAll()
         super.onCleared()

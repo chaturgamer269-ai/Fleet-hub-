@@ -75,6 +75,7 @@ data class TransporterAccount(
     val colorHex: Long = platform.accentHex,
     val isPinned: Boolean = false,
     val useDesktopView: Boolean = platform.defaultDesktopView,
+    val autoRefreshEnabled: Boolean = true,
     val lastStatus: SessionStatus = SessionStatus.NEW,
     val lastOpenedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
@@ -103,8 +104,34 @@ data class AppSettings(
     val autoFillEnabled: Boolean = true,
     val biometricLockEnabled: Boolean = false,
     val screenshotProtectionEnabled: Boolean = true,
-    val keepTabsAliveCount: Int = 4
+    val keepTabsAliveCount: Int = 4,
+    val autoRefreshEnabled: Boolean = true,
+    val autoRefreshIntervalMinutes: Int = AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
 )
+
+object AutoRefreshPolicy {
+    const val DEFAULT_INTERVAL_MINUTES = 40
+    val intervalChoicesMinutes: List<Int> = listOf(15, 30, 40, 60)
+
+    fun shouldRefreshTab(
+        globalEnabled: Boolean,
+        accountEnabled: Boolean,
+        isAppInForeground: Boolean,
+        isLoading: Boolean,
+        isLoginFormVisible: Boolean,
+        hasVerificationWidget: Boolean,
+        hasOpenPopup: Boolean,
+        lastRefreshedAtMillis: Long,
+        nowMillis: Long,
+        intervalMinutes: Int
+    ): Boolean {
+        if (!globalEnabled || !accountEnabled || !isAppInForeground) return false
+        if (isLoading || isLoginFormVisible || hasVerificationWidget || hasOpenPopup) return false
+        if (lastRefreshedAtMillis <= 0L) return false
+        val safeIntervalMs = intervalMinutes.coerceIn(5, 240) * 60_000L
+        return (nowMillis - lastRefreshedAtMillis) >= safeIntervalMs
+    }
+}
 
 object AccountColors {
     val palette: List<Long> = listOf(

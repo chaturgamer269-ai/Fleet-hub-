@@ -198,6 +198,7 @@ class AccountRepository(private val context: Context) {
                             colorHex = obj.optLong("colorHex", platform.accentHex),
                             isPinned = obj.optBoolean("isPinned", false),
                             useDesktopView = obj.optBoolean("useDesktopView", platform.defaultDesktopView),
+                            autoRefreshEnabled = obj.optBoolean("autoRefreshEnabled", true),
                             lastStatus = runCatching {
                                 SessionStatus.valueOf(obj.optString("lastStatus", SessionStatus.NEW.name))
                             }.getOrDefault(SessionStatus.NEW),
@@ -228,6 +229,7 @@ class AccountRepository(private val context: Context) {
                     put("colorHex", acct.colorHex)
                     put("isPinned", acct.isPinned)
                     put("useDesktopView", acct.useDesktopView)
+                    put("autoRefreshEnabled", acct.autoRefreshEnabled)
                     put("lastStatus", acct.lastStatus.name)
                     put("lastOpenedAt", acct.lastOpenedAt)
                     put("createdAt", acct.createdAt)
@@ -246,7 +248,12 @@ class AccountRepository(private val context: Context) {
                 autoFillEnabled = obj.optBoolean("autoFillEnabled", true),
                 biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false),
                 screenshotProtectionEnabled = obj.optBoolean("screenshotProtectionEnabled", true),
-                keepTabsAliveCount = obj.optInt("keepTabsAliveCount", 4).coerceIn(1, 8)
+                keepTabsAliveCount = obj.optInt("keepTabsAliveCount", 4).coerceIn(1, 10),
+                autoRefreshEnabled = obj.optBoolean("autoRefreshEnabled", true),
+                autoRefreshIntervalMinutes = obj.optInt(
+                    "autoRefreshIntervalMinutes",
+                    AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
+                ).coerceIn(5, 240)
             )
         } catch (_: Exception) {
             AppSettings()
@@ -259,6 +266,8 @@ class AccountRepository(private val context: Context) {
             put("biometricLockEnabled", settings.biometricLockEnabled)
             put("screenshotProtectionEnabled", settings.screenshotProtectionEnabled)
             put("keepTabsAliveCount", settings.keepTabsAliveCount)
+            put("autoRefreshEnabled", settings.autoRefreshEnabled)
+            put("autoRefreshIntervalMinutes", settings.autoRefreshIntervalMinutes)
         }
         atomicWrite(settingsFile, obj.toString().toByteArray(Charsets.UTF_8))
     }
