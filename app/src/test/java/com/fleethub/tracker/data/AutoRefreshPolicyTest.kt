@@ -200,4 +200,48 @@ class AutoRefreshPolicyTest {
             )
         )
     }
+
+    @Test
+    fun millisUntilNextRefresh_schedulesExactDueTimeOrNullWhenIdle() {
+        assertEquals(
+            null,
+            AutoRefreshPolicy.millisUntilNextRefresh(
+                eligibleLastRefreshTimestamps = emptyList(),
+                nowMillis = baseTime,
+                intervalMinutes = 40
+            )
+        )
+        assertEquals(
+            null,
+            AutoRefreshPolicy.millisUntilNextRefresh(
+                eligibleLastRefreshTimestamps = listOf(0L),
+                nowMillis = baseTime,
+                intervalMinutes = 40
+            )
+        )
+        assertEquals(
+            30 * 60_000L,
+            AutoRefreshPolicy.millisUntilNextRefresh(
+                eligibleLastRefreshTimestamps = listOf(baseTime - 10 * 60_000L, baseTime),
+                nowMillis = baseTime,
+                intervalMinutes = 40
+            )
+        )
+        assertEquals(
+            5 * 60_000L,
+            AutoRefreshPolicy.millisUntilNextRefresh(
+                eligibleLastRefreshTimestamps = listOf(baseTime - 50 * 60_000L),
+                nowMillis = baseTime,
+                intervalMinutes = 40
+            )
+        )
+    }
+
+    @Test
+    fun batteryFriendlyDefaults_useSmartCacheAndStandardCacheMode() {
+        val defaults = AppSettings()
+        assertEquals(CacheCleanupPolicy.SMART_25MB, defaults.cacheCleanupPolicy)
+        assertFalse(defaults.lowCacheMode)
+        assertEquals(25L * 1024L * 1024L, CacheCleanupPolicy.SMART_LIMIT_BYTES)
+    }
 }

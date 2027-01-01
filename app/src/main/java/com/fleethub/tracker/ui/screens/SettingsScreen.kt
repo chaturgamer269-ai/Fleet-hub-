@@ -262,21 +262,38 @@ fun SettingsScreen(
 
             SectionTitle("Storage & Cache")
             SettingsCard {
-                ToggleRow(
-                    icon = Icons.Default.DeleteSweep,
-                    title = "Clear cache when leaving app",
-                    subtitle = "Automatically removes temporary map/page cache whenever you exit FleetHub. Keeps all logins and cookies safe.",
-                    checked = settings.clearCacheOnExit,
-                    enabled = true,
-                    onCheckedChange = { checked ->
-                        onUpdateSettings { it.copy(clearCacheOnExit = checked) }
-                    }
+                Text(
+                    text = "Cache cleanup when leaving app",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
                 )
+                Text(
+                    text = "Smart (≤25 MB) saves battery by reusing small app files during 40m refreshes while keeping storage tiny. Logins & cookies are always kept safe.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.fleethub.tracker.data.CacheCleanupPolicy.entries.forEach { policy ->
+                        FilterChip(
+                            selected = settings.cacheCleanupPolicy == policy,
+                            onClick = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        cacheCleanupPolicy = policy,
+                                        clearCacheOnExit = policy != com.fleethub.tracker.data.CacheCleanupPolicy.OFF
+                                    )
+                                }
+                            },
+                            label = { Text(policy.label) }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 ToggleRow(
                     icon = Icons.Default.Info,
-                    title = "Low cache mode",
-                    subtitle = "Stores minimal temporary data on disk while browsing (uses slightly more mobile data on repeat visits).",
+                    title = "Strict no-cache mode",
+                    subtitle = "Disables disk caching completely (uses minimal storage, but increases mobile data & battery usage).",
                     checked = settings.lowCacheMode,
                     enabled = true,
                     onCheckedChange = { checked ->

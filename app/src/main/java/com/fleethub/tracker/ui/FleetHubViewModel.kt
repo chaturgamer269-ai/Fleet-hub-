@@ -214,9 +214,7 @@ class FleetHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onAppStopped() {
-        if (repository.settings.value.clearCacheOnExit) {
-            webViewPool.clearAllCaches()
-        }
+        webViewPool.applyExitCachePolicy(repository.settings.value.cacheCleanupPolicy)
         webViewPool.onAppStopped()
         app.syncKeepAliveService()
     }

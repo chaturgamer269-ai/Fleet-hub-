@@ -84,7 +84,8 @@ class WebViewPool(
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val refreshCheckIntervalMs = 30_000L
+    private val foregroundCheckIntervalMs = 60_000L
+    private val backgroundReloadPauseDelayMs = 12_000L
     private val maxLiveViewsDefault = 4
     private var maxLiveViews = maxLiveViewsDefault
 
@@ -100,50 +101,127 @@ class WebViewPool(
     private val filledUrlsByAccount = mutableMapOf<String, String>()
     private val recentDownloadByAccount = mutableMapOf<String, Pair<String, Long>>()
     private val lastRefreshedAtByAccount = mutableMapOf<String, Long>()
+    private val pendingBackgroundReloads = mutableSetOf<String>()
     private var currentActivityRef: java.lang.ref.WeakReference<Activity>? = null
     private var isAppInForeground: Boolean = false
-    private var isSchedulerRunning: Boolean = false
+    private var timersPaused: Boolean = false
 
     private val autoRefreshRunnable = object : Runnable {
         override fun run() {
-            if (!shouldKeepSchedulerRunning()) {
-                isSchedulerRunning = false
+            // Foreground-only timer: in the background KeepAliveService uses a single exact AlarmManager wakeup.
+            if (!isAppInForeground || !callbacks.isAutoRefreshEnabled()) {
                 return
             }
-            refreshDueTabs()
-            mainHandler.postDelayed(this, refreshCheckIntervalMs)
+            refreshDueTabs(fromBackgroundAlarm = false)
+            mainHandler.postDelayed(this, foregroundCheckIntervalMs)
         }
     }
 
-    private fun shouldKeepSchedulerRunning(): Boolean {
-        if (!callbacks.isAutoRefreshEnabled()) return false
-        return isAppInForeground || callbacks.isBackgroundRefreshEnabled()
+    private val backgroundRepauseRunnable = Runnable {
+        if (!isAppInForeground) {
+            pendingBackgroundReloads.clear()
+            pauseAllWebViewsAndTimers()
+        }
     }
 
     fun syncRefreshPolicy() {
         mainHandler.removeCallbacks(autoRefreshRunnable)
-        if (shouldKeepSchedulerRunning()) {
-            isSchedulerRunning = true
+        if (isAppInForeground && callbacks.isAutoRefreshEnabled()) {
             mainHandler.postDelayed(autoRefreshRunnable, 3_000L)
-        } else {
-            isSchedulerRunning = false
         }
     }
 
     fun onAppStarted() {
         isAppInForeground = true
+        mainHandler.removeCallbacks(backgroundRepauseRunnable)
+        pendingBackgroundReloads.clear()
+        resumeActiveWebViewOnly()
         syncRefreshPolicy()
     }
 
     fun onAppStopped() {
         isAppInForeground = false
-        syncRefreshPolicy()
+        mainHandler.removeCallbacks(autoRefreshRunnable)
+        mainHandler.removeCallbacks(backgroundRepauseRunnable)
+        pendingBackgroundReloads.clear()
+        pauseAllWebViewsAndTimers()
+    }
+
+    private fun pauseAllWebViewsAndTimers() {
+        entries.values.forEach { runCatching { it.onPause() } }
+        popupEntries.values.forEach { runCatching { it.onPause() } }
+        val anyWebView = entries.values.firstOrNull() ?: popupEntries.values.firstOrNull()
+        if (anyWebView != null && !timersPaused) {
+            runCatching { anyWebView.pauseTimers() }
+            timersPaused = true
+        }
+    }
+
+    private fun resumeActiveWebViewOnly() {
+        val anyWebView = entries.values.firstOrNull() ?: popupEntries.values.firstOrNull()
+        if (anyWebView != null && timersPaused) {
+            runCatching { anyWebView.resumeTimers() }
+            timersPaused = false
+        }
+        entries.forEach { (id, wv) ->
+            if (id == activeAccountId) {
+                runCatching { wv.onResume() }
+            } else {
+                runCatching { wv.onPause() }
+            }
+        }
+        popupEntries.forEach { (id, wv) ->
+            if (id == activeAccountId) {
+                runCatching { wv.onResume() }
+            } else {
+                runCatching { wv.onPause() }
+            }
+        }
+    }
+
+    private fun resumeTimersIfNeeded(webView: WebView) {
+        if (timersPaused) {
+            runCatching { webView.resumeTimers() }
+            timersPaused = false
+        }
     }
 
     fun liveTabCount(): Int = entries.size
 
-    fun refreshAllEligibleNow() {
+    fun eligibleAutoRefreshTabCount(): Int {
+        if (!callbacks.isAutoRefreshEnabled()) return 0
+        return entries.keys.count { isAccountEligibleForAutoRefresh(it) }
+    }
+
+    fun millisUntilNextRefresh(): Long? {
+        if (!callbacks.isAutoRefreshEnabled()) return null
+        val eligibleTimes = entries.keys
+            .filter { isAccountEligibleForAutoRefresh(it) }
+            .mapNotNull { lastRefreshedAtByAccount[it] }
+        return com.fleethub.tracker.data.AutoRefreshPolicy.millisUntilNextRefresh(
+            eligibleLastRefreshTimestamps = eligibleTimes,
+            nowMillis = System.currentTimeMillis(),
+            intervalMinutes = callbacks.getAutoRefreshIntervalMinutes()
+        )
+    }
+
+    private fun isAccountEligibleForAutoRefresh(accountId: String): Boolean {
+        val account = callbacks.getLatestAccount(accountId) ?: return false
+        if (!account.autoRefreshEnabled) return false
+        val tabState = callbacks.getTabState(accountId)
+        if (tabState?.isLoading == true ||
+            tabState?.isLoginFormVisible == true ||
+            tabState?.hasVerificationWidget == true ||
+            popupEntries.containsKey(accountId)
+        ) {
+            return false
+        }
+        return (lastRefreshedAtByAccount[accountId] ?: 0L) > 0L
+    }
+
+    fun refreshAllEligibleNow(fromBackground: Boolean = false): Int {
         val now = System.currentTimeMillis()
+        var reloadedCount = 0
         val accountIds = entries.keys.toList()
         for (accountId in accountIds) {
             val webView = entries[accountId] ?: continue
@@ -157,22 +235,24 @@ class WebViewPool(
             ) {
                 continue
             }
-            lastRefreshedAtByAccount[accountId] = now
-            filledUrlsByAccount.remove(accountId)
-            callbacks.onStateChanged(accountId) {
-                it.copy(lastAutoRefreshedAt = now, pageError = null)
-            }
-            webView.reload()
+            triggerTabReload(accountId, webView, now, fromBackground)
+            reloadedCount++
         }
+        if (fromBackground && reloadedCount > 0 && !isAppInForeground) {
+            scheduleBackgroundRepause()
+        }
+        return reloadedCount
     }
 
-    fun refreshDueTabs() {
+    /** Returns the number of tabs actually triggered to reload. */
+    fun refreshDueTabs(fromBackgroundAlarm: Boolean = false): Int {
         val globalEnabled = callbacks.isAutoRefreshEnabled()
         val bgEnabled = callbacks.isBackgroundRefreshEnabled()
-        if (!globalEnabled) return
-        if (!isAppInForeground && !bgEnabled) return
+        if (!globalEnabled) return 0
+        if (!isAppInForeground && !bgEnabled) return 0
         val intervalMinutes = callbacks.getAutoRefreshIntervalMinutes()
         val now = System.currentTimeMillis()
+        var reloadedCount = 0
         val accountIds = entries.keys.toList()
         for (accountId in accountIds) {
             val webView = entries[accountId] ?: continue
@@ -193,14 +273,38 @@ class WebViewPool(
                 intervalMinutes = intervalMinutes
             )
             if (shouldRefresh) {
-                lastRefreshedAtByAccount[accountId] = now
-                filledUrlsByAccount.remove(accountId)
-                callbacks.onStateChanged(accountId) {
-                    it.copy(lastAutoRefreshedAt = now, pageError = null)
-                }
-                webView.reload()
+                triggerTabReload(accountId, webView, now, fromBackgroundAlarm || !isAppInForeground)
+                reloadedCount++
             }
         }
+        if (reloadedCount > 0 && !isAppInForeground) {
+            scheduleBackgroundRepause()
+        }
+        return reloadedCount
+    }
+
+    private fun triggerTabReload(
+        accountId: String,
+        webView: WebView,
+        now: Long,
+        wakeTemporarily: Boolean
+    ) {
+        lastRefreshedAtByAccount[accountId] = now
+        filledUrlsByAccount.remove(accountId)
+        if (wakeTemporarily) {
+            pendingBackgroundReloads.add(accountId)
+            resumeTimersIfNeeded(webView)
+            runCatching { webView.onResume() }
+        }
+        callbacks.onStateChanged(accountId) {
+            it.copy(lastAutoRefreshedAt = now, pageError = null)
+        }
+        webView.reload()
+    }
+
+    private fun scheduleBackgroundRepause() {
+        mainHandler.removeCallbacks(backgroundRepauseRunnable)
+        mainHandler.postDelayed(backgroundRepauseRunnable, backgroundReloadPauseDelayMs)
     }
 
     fun setMaxLiveViews(limit: Int) {
@@ -245,6 +349,13 @@ class WebViewPool(
             }
         }
 
+        // Pause the previously visible tab so only 1 Chromium view actively renders at a time
+        val previousId = activeAccountId
+        if (previousId != null && previousId != account.id) {
+            entries[previousId]?.let { runCatching { it.onPause() } }
+            popupEntries[previousId]?.let { runCatching { it.onPause() } }
+        }
+
         activeAccountId = account.id
         activeAccountSnapshot = account
 
@@ -252,12 +363,20 @@ class WebViewPool(
             (existing.parent as? ViewGroup)?.removeView(existing)
             updateWrapperContext(existing, hostActivity ?: currentUiActivity() ?: appContext)
             applyLayoutMode(existing, account.useDesktopView)
+            if (isAppInForeground) {
+                resumeTimersIfNeeded(existing)
+                runCatching { existing.onResume() }
+            }
             return existing
         }
 
         val initialContext: Context = hostActivity ?: currentUiActivity() ?: appContext
         val webView = buildWebView(account, isPopup = false, hostContext = initialContext)
         entries[account.id] = webView
+        if (isAppInForeground) {
+            resumeTimersIfNeeded(webView)
+            runCatching { webView.onResume() }
+        }
         evictIfNeeded()
         callbacks.onLiveTabsChanged()
         webView.loadUrl(UrlSecurityHelper.normalizeUrl(account.portalUrl))
@@ -369,12 +488,34 @@ class WebViewPool(
         }.start()
     }
 
+    /**
+     * Applies the exit cache policy without wasting LTE/Wi-Fi battery:
+     * - SMART_25MB trims cache only once it exceeds 25 MB (keeps small JS/CSS bundles cached)
+     * - ALWAYS_CLEAR empties temporary cache on every exit
+     * - OFF leaves cache untouched
+     */
+    fun applyExitCachePolicy(policy: com.fleethub.tracker.data.CacheCleanupPolicy) {
+        when (policy) {
+            com.fleethub.tracker.data.CacheCleanupPolicy.OFF -> return
+            com.fleethub.tracker.data.CacheCleanupPolicy.ALWAYS_CLEAR -> clearAllCaches()
+            com.fleethub.tracker.data.CacheCleanupPolicy.SMART_25MB -> {
+                Thread {
+                    val current = CacheManager.calculateSafeCacheBytes(appContext)
+                    if (current > com.fleethub.tracker.data.CacheCleanupPolicy.SMART_LIMIT_BYTES) {
+                        clearAllCaches()
+                    }
+                }.start()
+            }
+        }
+    }
+
     fun destroyWebView(accountId: String) {
         closePopup(accountId)
         val webView = entries.remove(accountId) ?: return
         filledUrlsByAccount.remove(accountId)
         recentDownloadByAccount.remove(accountId)
         lastRefreshedAtByAccount.remove(accountId)
+        pendingBackgroundReloads.remove(accountId)
         (webView.parent as? ViewGroup)?.removeView(webView)
         updateWrapperContext(webView, appContext)
         webView.stopLoading()
@@ -649,11 +790,27 @@ class WebViewPool(
                     )
                 }
 
+                // If this reload was triggered while FleetHub is in the background, put the tab
+                // right back to sleep as soon as all pending background reloads finish.
+                if (!isAppInForeground) {
+                    pendingBackgroundReloads.remove(accountId)
+                    runCatching { view.onPause() }
+                    if (pendingBackgroundReloads.isEmpty()) {
+                        mainHandler.removeCallbacks(backgroundRepauseRunnable)
+                        pauseAllWebViewsAndTimers()
+                    }
+                    detectLoginStateOnly(view, accountId)
+                    return
+                }
+
                 val shouldAutoFill = callbacks.isAutoFillEnabled()
                 if (shouldAutoFill && filledUrlsByAccount[accountId] != url) {
                     runSafeAutofill(view, latestAccount, force = false)
                     view.postDelayed({
-                        if (callbacks.isAutoFillEnabled() && filledUrlsByAccount[accountId] != view.url) {
+                        if (isAppInForeground &&
+                            callbacks.isAutoFillEnabled() &&
+                            filledUrlsByAccount[accountId] != view.url
+                        ) {
                             callbacks.getLatestAccount(accountId)?.let { refreshed ->
                                 runSafeAutofill(view, refreshed, force = false)
                             }

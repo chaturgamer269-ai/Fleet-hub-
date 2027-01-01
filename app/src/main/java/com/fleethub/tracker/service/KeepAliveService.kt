@@ -23,12 +23,9 @@ import com.fleethub.tracker.MainActivity
 import com.fleethub.tracker.R
 
 /**
- * Foreground service that keeps active transporter tabs alive and triggers
- * periodic refreshes (default: every 40 minutes) even after the user exits
- * FleetHub to use other apps or locks the screen.
- *
- * Shows a quiet persistent notification with "Refresh Now" and "Stop" actions
- * so the user always remains in full control.
+ * Battery-optimized foreground service that keeps active transporter tabs alive
+ * with ALL WebView engines and JS timers paused while idle, waking only at the
+ * exact next due refresh time (e.g., once every 40 minutes).
  */
 class KeepAliveService : Service() {
 
@@ -116,7 +113,8 @@ class KeepAliveService : Service() {
     private fun buildNotification(): Notification {
         val app = application as FleetHubApplication
         val settings = app.repository.settings.value
-        val tabCount = app.webViewPool.liveTabCount()
+        val activeCount = app.webViewPool.eligibleAutoRefreshTabCount()
+        val totalCount = app.webViewPool.liveTabCount()
         val interval = settings.autoRefreshIntervalMinutes
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -149,10 +147,11 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val contentText = when (tabCount) {
-            0 -> "Ready · auto-refresh every ${interval}m once a tab opens"
-            1 -> "Refreshing 1 live tab every ${interval}m"
-            else -> "Refreshing $tabCount live tabs every ${interval}m"
+        val contentText = when {
+            totalCount == 0 -> "Idle · battery saver mode"
+            activeCount == 0 -> "Paused · no logged-in tabs due"
+            activeCount == 1 -> "Power saver · refreshing 1 tab every ${interval}m"
+            else -> "Power saver · refreshing $activeCount tabs every ${interval}m"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -171,17 +170,20 @@ class KeepAliveService : Service() {
 
     private fun runRefreshTick(forceAll: Boolean) {
         val app = application as FleetHubApplication
+        // Do NOT even acquire a WakeLock if no tabs need refreshing
+        val reloaded = if (forceAll) {
+            app.webViewPool.refreshAllEligibleNow(fromBackground = true)
+        } else {
+            app.webViewPool.refreshDueTabs(fromBackgroundAlarm = true)
+        }
+        if (reloaded <= 0) return
+
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FleetHub:KeepAliveRefresh")
         wakeLock.setReferenceCounted(false)
         try {
-            // Brief wake lock so WebView reloads start reliably before Doze suspends CPU again
-            wakeLock.acquire(15_000L)
-            if (forceAll) {
-                app.webViewPool.refreshAllEligibleNow()
-            } else {
-                app.webViewPool.refreshDueTabs()
-            }
+            // Brief 8s timeout; WakeLock auto-releases without leaking battery
+            wakeLock.acquire(8_000L)
             app.webViewPool.flushAllCookies(app.repository.accounts.value)
         } finally {
             if (wakeLock.isHeld) {
@@ -197,6 +199,13 @@ class KeepAliveService : Service() {
             cancelNextWakeAlarm()
             return
         }
+        // Only wake the CPU right when the earliest eligible tab actually needs refreshing.
+        // If zero eligible tabs exist, do NOT schedule unnecessary wakeups!
+        val delayMs = app.webViewPool.millisUntilNextRefresh()
+        if (delayMs == null) {
+            cancelNextWakeAlarm()
+            return
+        }
         val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = wakeAlarmPendingIntent ?: PendingIntent.getBroadcast(
             this,
@@ -205,10 +214,7 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         ).also { wakeAlarmPendingIntent = it }
 
-        // Check every 10 minutes (or the configured interval, whichever is smaller)
-        // so tabs stay close to their target refresh cadence even during Doze.
-        val checkMinutes = settings.autoRefreshIntervalMinutes.coerceIn(5, 15)
-        val triggerAt = SystemClock.elapsedRealtime() + (checkMinutes * 60_000L)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,
             triggerAt,
@@ -230,7 +236,7 @@ class KeepAliveService : Service() {
             "Background Tab Keep-Alive",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps active transporter tracking tabs refreshed in the background."
+            description = "Keeps active transporter tracking tabs refreshed using exact wakeups."
             setShowBadge(false)
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

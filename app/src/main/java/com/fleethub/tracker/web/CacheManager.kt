@@ -70,6 +70,16 @@ object CacheManager {
         return (before - after).coerceAtLeast(0L)
     }
 
+    /** Clears temporary cache only when it exceeds [maxBytes], preserving small asset caches to save mobile data and battery. */
+    fun trimCacheIfOverLimit(context: Context, maxBytes: Long): Long {
+        val current = calculateSafeCacheBytes(context)
+        return if (current > maxBytes) {
+            clearSafeCacheDirs(context)
+        } else {
+            0L
+        }
+    }
+
     fun clearDirectoryContents(dir: File): Long {
         val before = folderSize(dir)
         clearChildren(dir)

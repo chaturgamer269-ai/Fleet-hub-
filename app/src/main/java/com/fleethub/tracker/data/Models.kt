@@ -100,6 +100,19 @@ data class TransporterAccount(
         get() = UrlSecurityHelper.maskIdentifier(username)
 }
 
+enum class CacheCleanupPolicy(val id: String, val label: String) {
+    SMART_25MB("smart_25mb", "Smart (≤25 MB)"),
+    ALWAYS_CLEAR("always_clear", "Always clear"),
+    OFF("off", "Off");
+
+    companion object {
+        const val SMART_LIMIT_BYTES: Long = 25L * 1024L * 1024L
+
+        fun fromId(id: String): CacheCleanupPolicy =
+            entries.firstOrNull { it.id == id } ?: SMART_25MB
+    }
+}
+
 data class AppSettings(
     val autoFillEnabled: Boolean = true,
     val biometricLockEnabled: Boolean = false,
@@ -109,7 +122,8 @@ data class AppSettings(
     val backgroundRefreshEnabled: Boolean = true,
     val autoRefreshIntervalMinutes: Int = AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES,
     val clearCacheOnExit: Boolean = true,
-    val lowCacheMode: Boolean = true
+    val cacheCleanupPolicy: CacheCleanupPolicy = CacheCleanupPolicy.SMART_25MB,
+    val lowCacheMode: Boolean = false
 )
 
 object AutoRefreshPolicy {
@@ -135,6 +149,24 @@ object AutoRefreshPolicy {
         if (lastRefreshedAtMillis <= 0L) return false
         val safeIntervalMs = intervalMinutes.coerceIn(5, 240) * 60_000L
         return (nowMillis - lastRefreshedAtMillis) >= safeIntervalMs
+    }
+
+    /**
+     * Returns the milliseconds until the earliest eligible tab needs a refresh,
+     * or null when no tabs are eligible (allowing KeepAliveService to stay asleep).
+     */
+    fun millisUntilNextRefresh(
+        eligibleLastRefreshTimestamps: List<Long>,
+        nowMillis: Long,
+        intervalMinutes: Int
+    ): Long? {
+        val validTimestamps = eligibleLastRefreshTimestamps.filter { it > 0L }
+        if (validTimestamps.isEmpty()) return null
+        val safeIntervalMs = intervalMinutes.coerceIn(5, 240) * 60_000L
+        val earliestLast = validTimestamps.minOrNull() ?: return null
+        val remaining = (earliestLast + safeIntervalMs) - nowMillis
+        // Never spin faster than 5 minutes for background wakeups
+        return remaining.coerceAtLeast(5L * 60_000L)
     }
 }
 

@@ -244,7 +244,22 @@ class AccountRepository(private val context: Context) {
         if (!settingsFile.exists()) return AppSettings()
         return try {
             val obj = JSONObject(settingsFile.readText(Charsets.UTF_8))
-            AppSettings(
+            val version = obj.optInt("settingsVersion", 1)
+            val legacyClearOnExit = obj.optBoolean("clearCacheOnExit", true)
+            val policy = if (obj.has("cacheCleanupPolicy")) {
+                CacheCleanupPolicy.fromId(obj.optString("cacheCleanupPolicy", CacheCleanupPolicy.SMART_25MB.id))
+            } else if (legacyClearOnExit) {
+                CacheCleanupPolicy.SMART_25MB
+            } else {
+                CacheCleanupPolicy.OFF
+            }
+            val lowCache = if (version < 2) {
+                // Upgrade from v1.0.6: avoid LOAD_NO_CACHE LTE re-download battery drain
+                false
+            } else {
+                obj.optBoolean("lowCacheMode", false)
+            }
+            val loaded = AppSettings(
                 autoFillEnabled = obj.optBoolean("autoFillEnabled", true),
                 biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false),
                 screenshotProtectionEnabled = obj.optBoolean("screenshotProtectionEnabled", true),
@@ -255,9 +270,14 @@ class AccountRepository(private val context: Context) {
                     "autoRefreshIntervalMinutes",
                     AutoRefreshPolicy.DEFAULT_INTERVAL_MINUTES
                 ).coerceIn(5, 240),
-                clearCacheOnExit = obj.optBoolean("clearCacheOnExit", true),
-                lowCacheMode = obj.optBoolean("lowCacheMode", true)
+                clearCacheOnExit = policy != CacheCleanupPolicy.OFF,
+                cacheCleanupPolicy = policy,
+                lowCacheMode = lowCache
             )
+            if (version < 2) {
+                persistSettings(loaded)
+            }
+            loaded
         } catch (_: Exception) {
             AppSettings()
         }
@@ -265,6 +285,7 @@ class AccountRepository(private val context: Context) {
 
     private fun persistSettings(settings: AppSettings) {
         val obj = JSONObject().apply {
+            put("settingsVersion", 2)
             put("autoFillEnabled", settings.autoFillEnabled)
             put("biometricLockEnabled", settings.biometricLockEnabled)
             put("screenshotProtectionEnabled", settings.screenshotProtectionEnabled)
@@ -272,7 +293,8 @@ class AccountRepository(private val context: Context) {
             put("autoRefreshEnabled", settings.autoRefreshEnabled)
             put("backgroundRefreshEnabled", settings.backgroundRefreshEnabled)
             put("autoRefreshIntervalMinutes", settings.autoRefreshIntervalMinutes)
-            put("clearCacheOnExit", settings.clearCacheOnExit)
+            put("clearCacheOnExit", settings.cacheCleanupPolicy != CacheCleanupPolicy.OFF)
+            put("cacheCleanupPolicy", settings.cacheCleanupPolicy.id)
             put("lowCacheMode", settings.lowCacheMode)
         }
         atomicWrite(settingsFile, obj.toString().toByteArray(Charsets.UTF_8))
