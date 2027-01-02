@@ -774,8 +774,9 @@ class WebViewPool(
                             popupCanGoBack = view.canGoBack()
                         )
                     }
-                    // Safe to enable blob/data report downloads inside report popup windows
+                    // Safe to enable blob/data report downloads and OpenLayers map touch inside report popups
                     view.evaluateJavascript(ReportDownloadHelper.installBlobDownloadHookScript, null)
+                    view.evaluateJavascript(MapTouchHelper.installMapTouchFixScript, null)
                     return
                 }
 
@@ -1040,6 +1041,7 @@ class WebViewPool(
 
             if (!hasLogin && !hasVerification) {
                 webView.evaluateJavascript(ReportDownloadHelper.installBlobDownloadHookScript, null)
+                webView.evaluateJavascript(MapTouchHelper.installMapTouchFixScript, null)
             }
 
             callbacks.onStateChanged(account.id) {
@@ -1063,6 +1065,7 @@ class WebViewPool(
             val hasVerification = parsed.optBoolean("hasVerification", false)
             if (!hasLogin && !hasVerification) {
                 webView.evaluateJavascript(ReportDownloadHelper.installBlobDownloadHookScript, null)
+                webView.evaluateJavascript(MapTouchHelper.installMapTouchFixScript, null)
             }
             callbacks.onStateChanged(accountId) {
                 it.copy(
